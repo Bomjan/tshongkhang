@@ -33,6 +33,8 @@ The optional seed creates `Druk Local Pantry`, six products and `demo@tshongkhan
 
 For the simplified mid-review database with migrations `001` and `002`, run `npm run migrate`. Migration `003_sprint_two.sql` adds password hashes, sessions, orders and order items without deleting existing data. Migration `004_shop_slugs.sql` adds unique shop addresses and backfills existing shops. The migration runner records applied filenames and runs new migrations transactionally.
 
+Migration `005_admin.sql` adds separate admin accounts and persistent admin sessions. See [admin setup](admin.md) to provision an account and use the `/admin` dashboard.
+
 Existing sellers have a null password hash. Use a **new email** to register a demo seller. The app intentionally provides no unauthenticated way to set a password on an old seller. Existing `/api/users` CRUD routes are no longer mounted because they exposed customer records without authentication. The old table remains in the database to preserve its data. This migration is not for older, differently structured storefront databases from Git history.
 
 ## Tests

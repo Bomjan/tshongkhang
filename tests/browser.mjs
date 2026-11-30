@@ -7,6 +7,7 @@ import pg from 'pg';
 import { createApp } from '../src/app.js';
 import { migrate } from '../db/migrate.js';
 import { seedDemo } from '../db/seed.js';
+import { createAdmin } from '../db/create-admin.js';
 
 if (!process.env.TEST_DATABASE_URL && !process.env.PG_CLUSTER_CONF_ROOT) {
   throw new Error('Use TEST_DATABASE_URL or pg_virtualenv to run browser tests.');
@@ -30,7 +31,7 @@ before(async () => {
   await mkdir(screenshots, { recursive: true });
 });
 beforeEach(async () => {
-  await pool.query('TRUNCATE order_items, orders, seller_sessions, products, users, sellers RESTART IDENTITY');
+  await pool.query('TRUNCATE admin_sessions, admins, order_items, orders, seller_sessions, products, users, sellers RESTART IDENTITY');
   seeded = await seedDemo(pool, base);
 });
 after(async () => {
@@ -340,6 +341,139 @@ async function capture(page, options) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot(options);
 }
+
+const adminCredentials = { name: 'Pema Admin', email: 'admin@example.com', password: 'private-admin-password' };
+async function loginAdministrator(page) {
+  await page.goto(`${base}/admin`);
+  await page.getByLabel('Email address').fill(adminCredentials.email);
+  await page.getByLabel('Password', { exact: true }).fill(adminCredentials.password);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'The marketplace, at a glance.' })).toBeVisible();
+}
+
+test('admin desktop: authentication, persistent shop/product CRUD, analytics and order details work together', async () => {
+  await createAdmin(pool, adminCredentials);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1024 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    const productId = (await pool.query('SELECT id FROM products ORDER BY id LIMIT 1')).rows[0].id;
+    const placed = await context.request.post(`${base}/api/stores/${seeded.sellerId}/orders`, { data: {
+      checkout_key: crypto.randomUUID(), customer_name: 'Sonam Dorji', customer_phone: '17123456',
+      customer_address: 'Thimphu', note: 'Call on arrival', items: [{ product_id: productId, quantity: 2 }],
+    } });
+    assert.equal(placed.status(), 201);
+    await loginAdministrator(page);
+    await expect(page.getByText('Sonam Dorji', { exact: true })).toBeVisible();
+    await capture(page, { path: `${screenshots}/admin-overview-desktop.png`, fullPage: true });
+    await page.getByRole('button', { name: /^View order/ }).click();
+    await expect(page.getByRole('dialog').getByText('Call on arrival', { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog').getByText('Nu. 251.00', { exact: true }).last()).toBeVisible();
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+    await page.getByRole('link', { name: 'Shops', exact: true }).click();
+    await page.getByRole('button', { name: 'Add shop', exact: true }).click();
+    let modal = page.getByRole('dialog');
+    await modal.getByLabel('Shop name', { exact: true }).fill('Paro Handcrafts');
+    await modal.getByLabel('Seller email').fill('paro@example.com');
+    await modal.getByLabel('Seller password', { exact: true }).fill('seller-password');
+    await modal.getByLabel('Location', { exact: true }).fill('Paro');
+    await modal.getByRole('button', { name: 'Add shop', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Paro Handcrafts', exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Paro Handcrafts', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Paro Handcrafts', exact: true }).click();
+    await modal.getByLabel('Shop name', { exact: true }).fill('Paro Craft House');
+    await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Paro Craft House', exact: true })).toBeVisible();
+    assert.equal((await pool.query("SELECT slug FROM sellers WHERE email='paro@example.com'")).rows[0].slug, 'paro-handcrafts');
+    await page.getByRole('link', { name: 'Products', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Products', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add product', exact: true }).click();
+    await modal.getByLabel('Find a shop').fill('paro@example.com');
+    await expect(modal.getByLabel('Shop', { exact: true }).locator('option')).toHaveCount(2);
+    await modal.getByLabel('Shop', { exact: true }).selectOption({ label: 'Paro Craft House (paro@example.com)' });
+    await modal.getByLabel('Product name', { exact: true }).fill('Handwoven scarf');
+    await modal.getByLabel('Price (Nu.)', { exact: true }).fill('900.50');
+    await modal.getByLabel('Stock available', { exact: true }).fill('3');
+    await modal.getByRole('button', { name: 'Add product', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Handwoven scarf', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Handwoven scarf', exact: true }).click();
+    await modal.getByLabel('Price (Nu.)', { exact: true }).fill('950.25');
+    await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByRole('cell', { name: 'Nu. 950.25', exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('cell', { name: 'Nu. 950.25', exact: true })).toBeVisible();
+    await page.getByLabel('Search products').fill('Handwoven scarf');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await capture(page, { path: `${screenshots}/admin-products-desktop.png`, fullPage: true });
+    await page.getByRole('link', { name: 'Shops', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Paro Craft House', exact: true }).click();
+    await modal.getByRole('button', { name: 'Delete shop', exact: true }).click();
+    await expect(modal.getByRole('alert')).toContainText('products or saved orders');
+    await modal.getByRole('button', { name: 'Keep shop', exact: true }).click();
+    await page.getByRole('link', { name: 'Products', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Handwoven scarf', exact: true }).click();
+    await modal.getByRole('button', { name: 'Delete product', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Handwoven scarf', exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Shops', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete Paro Craft House', exact: true }).click();
+    await modal.getByRole('button', { name: 'Delete shop', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Paro Craft House', exact: true })).toHaveCount(0);
+    assert.equal((await pool.query("SELECT count(*) FROM sellers WHERE email='paro@example.com'")).rows[0].count, '0');
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Admin workspace' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Admin workspace' })).toBeVisible();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('admin mobile: login errors, navigation, empty search, accessible editor and expired sessions', async () => {
+  await createAdmin(pool, adminCredentials);
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(`${base}/admin`);
+    await capture(page, { path: `${screenshots}/admin-login-mobile.png`, fullPage: true });
+    await page.getByLabel('Email address').fill(adminCredentials.email);
+    await page.getByLabel('Password', { exact: true }).fill('wrong-password');
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect');
+    await page.getByLabel('Password', { exact: true }).fill(adminCredentials.password);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'The marketplace, at a glance.' })).toBeVisible();
+    await capture(page, { path: `${screenshots}/admin-overview-mobile.png`, fullPage: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole('link', { name: 'Products', exact: true }).click();
+    await page.getByLabel('Search products').fill('no matching product');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'No matches found' })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Handmade wooden bowl', exact: true })).toBeVisible();
+    await capture(page, { path: `${screenshots}/admin-products-mobile.png`, fullPage: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole('button', { name: 'Edit Handmade wooden bowl', exact: true }).click();
+    await expect(page.getByRole('dialog').getByLabel('Stock available')).toHaveValue('6');
+    await capture(page, { path: `${screenshots}/admin-editor-mobile.png`, fullPage: true });
+    await page.getByRole('dialog').getByLabel('Stock available').fill('10');
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog').getByLabel('Stock available')).toHaveValue('10');
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog')).not.toBeVisible();
+    assert.equal((await pool.query("SELECT stock FROM products WHERE name='Handmade wooden bowl'")).rows[0].stock, 6);
+    await pool.query('DELETE FROM admin_sessions');
+    await page.getByRole('link', { name: 'Orders', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Admin workspace' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('Your session has expired. Log in again to continue.');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
 
 async function loginSeller(page) {
   await page.goto(`${base}/login`);

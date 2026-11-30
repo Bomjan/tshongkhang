@@ -51,3 +51,20 @@ Passwords use salted scrypt hashes; seller sessions use expiring HttpOnly cookie
 Shop addresses are unique and stable. Registration accepts an optional `slug`; otherwise the app generates one from the shop name, adding a suffix for duplicate names. Migration `004_shop_slugs.sql` assigns existing shops addresses without changing their IDs, products, orders or carts. Old numeric storefront/cart/checkout URLs redirect to the named routes. Custom subdomains are not configured; they require hosting, DNS and TLS configuration plus host-based shop routing.
 
 The interface includes a seller workspace, image uploads with previews, search and stock filters, responsive product browsing, and a Details → Review → Place order checkout. Uploaded images are saved locally in the Git-ignored `uploads/products/` folder. See the setup guide for storage and deployment notes.
+
+## Admin workspace
+
+Open **http://localhost:3000/admin** for a responsive admin dashboard with shop and product CRUD, search/pagination, saved order details, inventory warnings, and a seven-day order chart. Analytics come from PostgreSQL; order value is not collected revenue. Admin access is separate from seller accounts, with salted password hashes and expiring HttpOnly sessions stored in the database.
+
+Run `npm run migrate`, then create an admin from your terminal (there is no public admin registration or default password):
+
+```sh
+export ADMIN_NAME='Your name'
+export ADMIN_EMAIL='admin@example.com'
+read -rs 'ADMIN_PASSWORD?Admin password (12+ characters): '
+export ADMIN_PASSWORD
+npm run admin:create
+unset ADMIN_PASSWORD ADMIN_NAME ADMIN_EMAIL
+```
+
+The password prompt above uses zsh. The command accepts the three environment variables in other shells too. Existing admin accounts are never overwritten. See [admin setup and API](docs/admin.md) for details.

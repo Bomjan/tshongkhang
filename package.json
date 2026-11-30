@@ -12,6 +12,7 @@
     "dev": "node --watch src/server.js",
     "migrate": "node db/migrate.js",
     "seed:demo": "node db/seed.js",
+    "admin:create": "node db/create-admin.js",
     "test:browser": "node --test tests/browser.mjs",
     "test": "node --test tests/*.test.js",
     "test:integration": "node --test tests/integration.test.js"

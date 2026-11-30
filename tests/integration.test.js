@@ -7,6 +7,7 @@ import pg from 'pg';
 import { createApp } from '../src/app.js';
 import { migrate } from '../db/migrate.js';
 import { reservedShopSlugs } from '../src/config/shop.js';
+import { createAdmin } from '../db/create-admin.js';
 
 if (!process.env.TEST_DATABASE_URL && !process.env.PG_CLUSTER_CONF_ROOT) {
   throw new Error('Use TEST_DATABASE_URL or pg_virtualenv to run against a disposable database.');
@@ -23,7 +24,7 @@ function client() {
       method, headers: { ...(body === undefined ? {} : { 'Content-Type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...headers },
       body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body),
     });
-    const setCookie = response.headers.get('set-cookie');
+    const setCookie = response.headers.getSetCookie().at(-1);
     if (setCookie) cookie = setCookie.split(';')[0];
     return { status: response.status, headers: response.headers, body: response.status === 204 ? null : await response.json() };
   };
@@ -52,7 +53,7 @@ before(async () => {
 });
 beforeEach(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
-  await pool.query('TRUNCATE order_items, orders, seller_sessions, products, users, sellers RESTART IDENTITY');
+  await pool.query('TRUNCATE admin_sessions, admins, order_items, orders, seller_sessions, products, users, sellers RESTART IDENTITY');
   server = createApp(pool, { uploadDirectory }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
@@ -305,7 +306,7 @@ test('auth endpoints limit repeated attempts, reject cross-origin writes and do 
   assert.equal((await guest('POST', '/auth/register', registration(), { Origin: 'https://evil.example' })).status, 403);
   assert.equal((await guest('POST', '/auth/register', registration(), { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
   assert.equal((await guest('GET', '/users')).status, 404);
-  assert.equal((await guest('GET', '/admin')).status, 404);
+  assert.equal((await guest('GET', '/admin')).status, 401);
 });
 
 test('frontend routes and assets are served; JSON errors and response headers are safe', async () => {
@@ -415,4 +416,138 @@ test('shop address availability is checked without creating accounts', async () 
   assert.deepEqual((await guest('GET', '/shops/available-shop/availability')).body, { available: true });
   assert.equal((await guest('GET', '/shops/login/availability')).status, 400);
   assert.equal((await pool.query('SELECT count(*) FROM sellers')).rows[0].count, '1');
+});
+
+const adminCredentials = { name: 'Marketplace admin', email: 'admin@example.com', password: 'private-admin-password' };
+async function loginAdmin() {
+  await createAdmin(pool, adminCredentials);
+  const request = client();
+  const login = await request('POST', '/admin/auth/login', { email: adminCredentials.email, password: adminCredentials.password });
+  assert.equal(login.status, 200);
+  return { request, login };
+}
+
+test('admin provisioning is private, validates credentials, never replaces accounts and hashes passwords', async () => {
+  await assert.rejects(() => createAdmin(pool, { ...adminCredentials, password: 'short' }));
+  const account = await createAdmin(pool, adminCredentials);
+  assert.deepEqual(Object.keys(account).sort(), ['email', 'id', 'name']);
+  const before = (await pool.query('SELECT password_hash FROM admins')).rows[0].password_hash;
+  assert.match(before, /^[a-f0-9]{32}:[a-f0-9]{128}$/);
+  await assert.rejects(() => createAdmin(pool, { ...adminCredentials, password: 'different-admin-password' }));
+  assert.equal((await pool.query('SELECT password_hash FROM admins')).rows[0].password_hash, before);
+  assert.equal((await guest('POST', '/admin/auth/register', adminCredentials)).status, 401);
+});
+
+test('admin and seller roles are isolated; sessions persist across app restart, expire and revoke on logout', async () => {
+  const { request: sellerRequest } = await register();
+  for (const path of ['/admin/auth/me', '/admin/analytics', '/admin/shops', '/admin/products', '/admin/orders']) {
+    assert.equal((await guest('GET', path)).status, 401);
+    assert.equal((await sellerRequest('GET', path)).status, 401);
+  }
+  assert.equal((await sellerRequest('POST', '/admin/shops', registration('forbidden@example.com'))).status, 401);
+  const { request, login } = await loginAdmin();
+  assert.equal(Object.hasOwn(login.body, 'password_hash'), false);
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly/); assert.match(cookie, /SameSite=Strict/); assert.match(cookie, /Path=\/api\/admin/);
+  const token = cookie.split(';')[0].split('=')[1];
+  assert.notEqual((await pool.query('SELECT token_hash FROM admin_sessions')).rows[0].token_hash, token);
+  assert.equal((await request('GET', '/auth/me')).status, 401);
+  assert.equal((await guest('POST', '/admin/auth/login', { email: adminCredentials.email, password: 'wrong' })).status, 401);
+  assert.equal((await guest('POST', '/admin/auth/login', { email: 'missing@example.com', password: 'wrong' })).status, 401);
+  await new Promise(resolve => server.close(resolve));
+  server = createApp(pool, { uploadDirectory }).listen(0, '127.0.0.1');
+  await once(server, 'listening'); base = `http://127.0.0.1:${server.address().port}`;
+  assert.equal((await request('GET', '/admin/auth/me')).body.email, adminCredentials.email);
+  assert.equal((await request('POST', '/admin/auth/logout', {})).status, 204);
+  assert.equal((await request('GET', '/admin/auth/me')).status, 401);
+  assert.equal((await guest('GET', '/admin/auth/me', undefined, { Cookie: `tshongkhang_admin=${token}` })).status, 401);
+  await request('POST', '/admin/auth/login', { email: adminCredentials.email, password: adminCredentials.password });
+  await pool.query("UPDATE admin_sessions SET expires_at=now()-interval '1 second'");
+  assert.equal((await request('POST', '/admin/shops', registration())).status, 401);
+});
+
+test('admins manage shops, preserve addresses, reset seller access and respect shop deletion constraints', async () => {
+  const { request } = await loginAdmin();
+  const created = await request('POST', '/admin/shops', registration());
+  assert.equal(created.status, 201);
+  const shop = created.body;
+  assert.equal((await request('GET', `/admin/shops/${shop.id}`)).body.email, registration().email);
+  assert.equal((await request('POST', '/admin/shops', registration())).status, 409);
+  assert.equal((await request('POST', '/admin/shops', { ...registration('new@example.com'), slug: 'admin' })).status, 400);
+  const sellerRequest = client();
+  assert.equal((await sellerRequest('POST', '/auth/login', { email: registration().email, password: registration().password })).status, 200);
+  const updated = await request('PUT', `/admin/shops/${shop.id}`, { business_name: 'New shop name', email: registration().email, password: 'replacement-password' });
+  assert.equal(updated.status, 200); assert.equal(updated.body.slug, shop.slug);
+  assert.equal((await sellerRequest('GET', '/auth/me')).status, 401);
+  assert.equal((await sellerRequest('POST', '/auth/login', { email: registration().email, password: registration().password })).status, 401);
+  assert.equal((await sellerRequest('POST', '/auth/login', { email: registration().email, password: 'replacement-password' })).status, 200);
+  const item = await product(sellerRequest);
+  assert.equal((await request('DELETE', `/admin/shops/${shop.id}`)).status, 409);
+  await sellerRequest('DELETE', `/products/${item.id}`);
+  assert.equal((await request('DELETE', `/admin/shops/${shop.id}`)).status, 204);
+  assert.equal((await request('GET', `/admin/shops/${shop.id}`)).status, 404);
+  assert.equal((await sellerRequest('GET', '/auth/me')).status, 401);
+  assert.equal((await request('DELETE', `/admin/shops/${shop.id}`)).status, 404);
+});
+
+test('admin product CRUD is validated, searchable and paginated with literal search; order snapshots survive deletion', async () => {
+  const { request } = await loginAdmin();
+  const { request: sellerRequest, seller } = await register();
+  const created = await request('POST', '/admin/products', { seller_id: seller.id, name: 'Rice 100%', price: '12.30', stock: 20 });
+  assert.equal(created.status, 201); const item = created.body;
+  for (const bad of [{ price: '-1.00' }, { price: 12.30 }, { stock: -1 }, { stock: 1.5 }, { seller_id: '99999999999999999999' }, { image_url: 'javascript:alert(1)' }]) {
+    assert.equal((await request('POST', '/admin/products', { seller_id: seller.id, name: 'Bad', price: '1.00', ...bad })).status, 400);
+  }
+  assert.equal((await request('POST', '/admin/products', { seller_id: '99999', name: 'Bad', price: '1.00' })).status, 404);
+  assert.equal((await request('GET', '/admin/products?page=0')).status, 400);
+  assert.equal((await request('GET', '/admin/products?q=%25')).body.total, 1);
+  assert.equal((await request('GET', '/admin/products?q=_')).body.total, 0);
+  assert.equal((await request('GET', '/admin/products?q=missing')).body.items.length, 0);
+  assert.equal((await request('GET', `/admin/products/${item.id}`)).body.price, '12.30');
+  const placed = await guest('POST', `/stores/${seller.id}/orders`, checkout(item));
+  assert.equal(placed.status, 201);
+  assert.equal((await request('PUT', `/admin/products/${item.id}`, { name: 'Updated rice', price: '15.25', stock: 3 })).status, 200);
+  assert.equal((await guest('GET', `/products/${item.id}`)).body.name, 'Updated rice');
+  assert.equal((await request('DELETE', `/admin/products/${item.id}`)).status, 204);
+  assert.equal((await request('GET', `/admin/products/${item.id}`)).status, 404);
+  const order = (await request('GET', `/admin/orders/${placed.body.id}`)).body;
+  assert.equal(order.items[0].product_name, 'Rice 100%'); assert.equal(order.total, '24.60');
+  assert.equal((await request('DELETE', `/admin/shops/${seller.id}`)).status, 409);
+  for (let i = 0; i < 13; i++) await product(sellerRequest, { name: `Item ${i}` });
+  const first = (await request('GET', '/admin/products')).body;
+  const second = (await request('GET', '/admin/products?page=2')).body;
+  assert.equal(first.total, 13); assert.equal(first.items.length, 12); assert.equal(second.items.length, 1);
+  assert.equal(first.items.some(a => second.items.some(b => a.id === b.id)), false);
+});
+
+test('admin analytics reflects persisted orders, exact decimal totals, inventory and seven Bhutan calendar days', async () => {
+  const { request } = await loginAdmin();
+  const empty = (await request('GET', '/admin/analytics')).body;
+  assert.equal(empty.order_value, '0.00'); assert.equal(empty.daily.length, 7);
+  assert.equal(empty.daily.every(day => day.orders === '0'), true);
+  const { request: sellerRequest, seller } = await register();
+  const item = await product(sellerRequest, { price: '0.10', stock: 8 });
+  const placed = await guest('POST', `/stores/${seller.id}/orders`, checkout(item, { items: [{ product_id: item.id, quantity: 3 }] }));
+  assert.equal(placed.status, 201);
+  const stats = (await request('GET', '/admin/analytics')).body;
+  assert.equal(stats.shops, '1'); assert.equal(stats.products, '1'); assert.equal(stats.orders, '1');
+  assert.equal(stats.low_stock, '1'); assert.equal(stats.order_value, '0.30');
+  assert.equal(stats.daily.at(-1).orders, '1'); assert.equal(stats.daily.at(-1).order_value, '0.30');
+  assert.equal(stats.recent_orders[0].id, placed.body.id);
+  const orders = (await request('GET', '/admin/orders?q=Sonam')).body;
+  assert.equal(orders.total, 1);
+  const detail = (await request('GET', `/admin/orders/${placed.body.id}`)).body;
+  assert.equal(detail.customer_phone, '17123456'); assert.equal(detail.items[0].quantity, 3);
+  assert.equal((await request('GET', '/admin/orders/bad-id')).status, 400);
+  assert.equal((await request('GET', `/admin/orders/${randomUUID()}`)).status, 404);
+  assert.equal((await request('POST', '/admin/shops', registration(), { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await request('PUT', '/admin/products/1', '{}', { 'Content-Type': 'text/plain' })).status, 415);
+});
+
+test('admin login limits repeated attempts and returns a retry interval', async () => {
+  const credentials = { email: 'missing@example.com', password: 'incorrect' };
+  for (let i = 0; i < 10; i++) assert.equal((await guest('POST', '/admin/auth/login', credentials)).status, 401);
+  const limited = await guest('POST', '/admin/auth/login', credentials);
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
 });

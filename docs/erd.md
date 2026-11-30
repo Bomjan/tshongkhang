@@ -1,4 +1,4 @@
-# Sprint 1–2 database ERD
+# Marketplace database ERD
 
 Open the [editable draw.io diagram](tshongkhang-erd.drawio) in diagrams.net. The active flow uses seller accounts, sessions, products, orders and order items. Seller profile fields live on `sellers`; guest contact details live on each `orders` row.
 
@@ -8,6 +8,20 @@ erDiagram
     sellers ||--o{ products : owns
     sellers ||--o{ orders : receives
     orders ||--|{ order_items : contains
+    admins ||--o{ admin_sessions : authenticates
+
+    admins {
+        bigint id PK
+        text name
+        text email UK
+        text password_hash
+        timestamptz created_at
+    }
+    admin_sessions {
+        text token_hash PK
+        bigint admin_id FK
+        timestamptz expires_at
+    }
 
     sellers {
         bigint id PK
@@ -67,3 +81,5 @@ Product prices and order line prices use `NUMERIC(12,2)`; order totals use `NUME
 The application enforces cart limits, seller ownership and customer input validation. Checkout inserts orders and items and updates stock in one transaction with product row locks. The browser does not supply a trusted price or total.
 
 Migration `004_shop_slugs.sql` adds the unique, non-null seller `slug`, validates its format and reserves application route names. Existing shop names are converted to addresses in ID order, with collision suffixes. New registrations allocate addresses transactionally. Changing a business name does not change its slug.
+
+Migration `005_admin.sql` adds independent `admins` and `admin_sessions` tables and an order-date index. Admins manage existing shops/products through protected routes; the tables do not require a new ownership relationship. Admin session tokens are hashed and expire after eight hours; deleting an admin cascades their sessions. The Mermaid diagram above includes this extension; the draw.io file remains the Sprint 1–2 reference.

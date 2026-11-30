@@ -11,6 +11,7 @@ import { validate } from './middleware/validate.js';
 import { idParams } from './schemas/requests.js';
 import { HttpError } from './middleware/errors.js';
 import { uploadRoutes } from './routes/upload.js';
+import { adminRoutes } from './routes/admin.js';
 
 export function createApp(pool, { uploadDirectory = fileURLToPath(new URL('../uploads/products/', import.meta.url)) } = {}) {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp(pool, { uploadDirectory = fileURLToPath(new URL('../up
   app.use(express.json({ limit: '32kb' }));
   app.get('/api/health', (req, res) => res.json({ message: 'Tshongkhang API is running' }));
   app.use('/api/auth', authRoutes(pool));
+  app.use('/api/admin', adminRoutes(pool));
   app.use('/api/sellers', sellerRoutes(pool));
   app.use('/api/products', productRoutes(pool));
   app.use('/api/stores', storeRoutes(pool));
@@ -45,6 +47,7 @@ export function createApp(pool, { uploadDirectory = fileURLToPath(new URL('../up
   app.use('/images/uploads', express.static(uploadDirectory, { immutable: true, maxAge: '1y', dotfiles: 'deny' }));
   const publicDirectory = fileURLToPath(new URL('../public/', import.meta.url));
   app.use(express.static(publicDirectory));
+  app.get(['/admin', '/admin/'], (req, res) => res.sendFile(`${publicDirectory}/admin.html`));
   app.get(['/stores/:id', '/store/:id', '/cart/:id', '/checkout/:id'], validate(idParams, 'params'), async (req, res) => {
     const result = await pool.query('SELECT slug FROM sellers WHERE id = $1', [req.validated.params.id]);
     if (!result.rowCount) throw new HttpError(404, 'Shop not found');
