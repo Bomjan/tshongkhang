@@ -67,4 +67,4 @@ npm run admin:create
 unset ADMIN_PASSWORD ADMIN_NAME ADMIN_EMAIL
 ```
 
-The password prompt above uses zsh. The command accepts the three environment variables in other shells too. Existing admin accounts are never overwritten. See [admin setup and API](docs/admin.md) for details.
+The password prompt above uses zsh. The command accepts the three environment variables in other shells too. Creation never overwrites existing accounts. To reset an existing admin, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` and run `npm run admin:reset`; this also revokes that admin's sessions. See [admin setup and API](docs/admin.md) for details.

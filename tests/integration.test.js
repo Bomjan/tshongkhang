@@ -8,6 +8,7 @@ import { createApp } from '../src/app.js';
 import { migrate } from '../db/migrate.js';
 import { reservedShopSlugs } from '../src/config/shop.js';
 import { createAdmin } from '../db/create-admin.js';
+import { resetAdminPassword } from '../db/reset-admin-password.js';
 
 if (!process.env.TEST_DATABASE_URL && !process.env.PG_CLUSTER_CONF_ROOT) {
   throw new Error('Use TEST_DATABASE_URL or pg_virtualenv to run against a disposable database.');
@@ -478,6 +479,33 @@ test('admin provisioning is private, validates credentials, never replaces accou
   await assert.rejects(() => createAdmin(pool, { ...adminCredentials, password: 'different-admin-password' }));
   assert.equal((await pool.query('SELECT password_hash FROM admins')).rows[0].password_hash, before);
   assert.equal((await guest('POST', '/admin/auth/register', adminCredentials)).status, 401);
+});
+
+test('admin password reset validates input, revokes only that admin sessions and accepts only the new password', async () => {
+  const { request } = await loginAdmin();
+  const other = { ...adminCredentials, email: 'other-admin@example.com' };
+  await createAdmin(pool, other);
+  const otherRequest = client();
+  assert.equal((await otherRequest('POST', '/admin/auth/login', { email: other.email, password: other.password })).status, 200);
+  const before = (await pool.query('SELECT password_hash FROM admins WHERE email = $1', [adminCredentials.email])).rows[0].password_hash;
+  const password = 'new-private-admin-password';
+
+  await assert.rejects(() => resetAdminPassword(pool, { email: adminCredentials.email, password: 'short' }));
+  await assert.rejects(() => resetAdminPassword(pool, { email: 'missing@example.com', password }), { status: 404 });
+  assert.equal((await pool.query('SELECT password_hash FROM admins WHERE email = $1', [adminCredentials.email])).rows[0].password_hash, before);
+  assert.equal((await request('GET', '/admin/auth/me')).status, 200);
+
+  const account = await resetAdminPassword(pool, { email: ' ADMIN@EXAMPLE.COM ', password });
+  assert.equal(account.email, adminCredentials.email);
+  assert.deepEqual(Object.keys(account).sort(), ['email', 'id', 'name']);
+  const stored = (await pool.query('SELECT password_hash FROM admins WHERE email = $1', [adminCredentials.email])).rows[0].password_hash;
+  assert.notEqual(stored, before);
+  assert.notEqual(stored, password);
+  assert.equal((await request('GET', '/admin/auth/me')).status, 401);
+  assert.equal((await otherRequest('GET', '/admin/auth/me')).status, 200);
+  assert.equal((await request('POST', '/admin/auth/login', { email: adminCredentials.email, password: adminCredentials.password })).status, 401);
+  assert.equal((await request('POST', '/admin/auth/login', { email: adminCredentials.email, password })).status, 200);
+  assert.equal((await request('GET', '/admin/auth/me')).body.email, adminCredentials.email);
 });
 
 test('admin and seller roles are isolated; sessions persist across app restart, expire and revoke on logout', async () => {

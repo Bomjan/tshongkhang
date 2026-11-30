@@ -25,6 +25,12 @@ There are no built-in admin credentials. Admins are provisioned from the termina
 
 On Render, the app detects Render's automatic `RENDER=true` environment variable and trusts the nearest reverse proxy. This lets HTTPS logins pass the website-origin check even though Render forwards requests to Node over HTTP. Cross-origin writes remain blocked. Local runs do not trust proxy headers by default; other hosting providers need proxy settings appropriate to their network.
 
+## Reset an existing admin password
+
+Set `ADMIN_EMAIL` to the existing admin email and `ADMIN_PASSWORD` to the new password (12–128 characters), then run `npm run admin:reset` against the intended database. The reset hashes the password and revokes that admin's sessions in one transaction. It leaves the admin's name and other accounts unchanged and refuses unknown emails. There is no public reset endpoint. `ADMIN_NAME` is not needed for a reset.
+
+On Render, add `ADMIN_EMAIL` and `ADMIN_PASSWORD` to the web service's Environment page. If Shell is unavailable, save the original Start Command and temporarily use `sh -c 'npm run admin:reset; exec npm start'`, then deploy. Look for `Admin password reset for ...` in the logs and verify login at `/admin`. Restore the original Start Command, remove the two credential variables, and redeploy afterward. Setting environment variables alone does not update an existing password; `admin:create` still refuses existing emails.
+
 ## Included behavior
 
 - Overview: all-time shop/product/order counts, order value, low-stock product count (stock ≤ 5), latest five orders, and the last seven calendar days of orders in Bhutan time. Empty days show zero. Order value includes placed orders; the app does not collect payments.
