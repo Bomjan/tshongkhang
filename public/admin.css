@@ -3,7 +3,7 @@
 .admin-shell { display: grid; grid-template-columns: 232px minmax(0,1fr); min-height: 100vh; }
 .admin-rail { background: var(--blue); color: white; padding: 32px 22px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
 .admin-rail .brand { color: white; font-size: 1.4rem; }
-.admin-rail .brand img { background: white; border-radius: 9px; padding: 4px; }
+.admin-rail .brand img { border-radius: 9px; }
 .admin-rail .workspace-label { padding: 14px 0 28px 46px; color: #c7d3ec; font-size: .8rem; }
 .admin-rail nav { display: grid; gap: 7px; }
 .admin-rail nav a { color: #dce5f7; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 7px; font-weight: 600; font-size: .9rem; }
@@ -69,7 +69,7 @@
 .admin-login-intro { background: var(--blue); color: white; display: flex; flex-direction: column; justify-content: center; padding: 70px clamp(30px,6vw,90px); position: relative; }
 .admin-login-intro::before { content: ''; position: absolute; inset: 0 0 auto; height: 10px; background: repeating-linear-gradient(90deg,#f2b144 0 32px,#526a94 32px 40px,#243b6b 40px 78px); }
 .admin-login-intro .brand { color: white; margin-bottom: 65px; }
-.admin-login-intro .brand img { background: white; border-radius: 10px; padding: 5px; }
+.admin-login-intro .brand img { border-radius: 10px; }
 .admin-login-intro h2 { font-size: clamp(2.5rem,4vw,4rem); max-width: 12ch; letter-spacing: -.045em; line-height: 1.08; margin-bottom: 24px; }
 .admin-login-intro p { color: #d0dbef; max-width: 37ch; font-size: 1rem; }
 .admin-login-intro a:last-child { color: white; margin-top: 36px; font-size: .85rem; }

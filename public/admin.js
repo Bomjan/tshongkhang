@@ -50,7 +50,7 @@ function showError(element, error) {
 }
 function login(message = '') {
   document.title = 'Admin login · Tshongkhang';
-  root.innerHTML = `<div class="admin-login"><aside class="admin-login-intro"><a class="brand" href="/"><img src="/images/mark.svg" width="40" height="40" alt="">Tshongkhang</a><h2>A little oversight.<br>A thriving marketplace.</h2><p>Look after the shops, products and orders that bring local communities together.</p><a href="/">Visit the marketplace</a></aside>
+  root.innerHTML = `<div class="admin-login"><aside class="admin-login-intro"><a class="brand" href="/"><img src="/images/tshongkhang-logo.jpg" width="40" height="40" alt="">Tshongkhang</a><h2>A little oversight.<br>A thriving marketplace.</h2><p>Look after the shops, products and orders that bring local communities together.</p><a href="/">Visit the marketplace</a></aside>
     <main id="main" class="admin-login-content" tabindex="-1"><section><h1>Admin workspace</h1><p class="muted">Log in to manage Tshongkhang.</p><form id="admin-login-form">
     <label class="field">Email address<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
     <label class="field">Password<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
@@ -71,7 +71,7 @@ function login(message = '') {
   };
 }
 function shell() {
-  root.innerHTML = `<div class="admin-shell"><aside class="admin-rail"><header><a class="brand" href="/"><img src="/images/mark.svg" width="36" height="36" alt="">Tshongkhang</a><div class="workspace-label">Admin workspace</div></header>
+  root.innerHTML = `<div class="admin-shell"><aside class="admin-rail"><header><a class="brand" href="/"><img src="/images/tshongkhang-logo.jpg" width="36" height="36" alt="">Tshongkhang</a><div class="workspace-label">Admin workspace</div></header>
     <nav aria-label="Admin navigation">${Object.keys(icons).map(name => `<a href="#${name}" ${name === current.view ? 'aria-current="page"' : ''}>${icon(name)}${name[0].toUpperCase() + name.slice(1)}</a>`).join('')}</nav>
     <div class="rail-bottom"><a href="/">Visit marketplace</a><div class="admin-account"><strong>${escape(admin.name)}</strong><small>${escape(admin.email)}</small><button id="admin-logout" class="text-button">Log out</button></div></div></aside>
     <main id="main" tabindex="-1"><div class="admin-topline"><span>Marketplace management</span><span class="admin-status">Admin access</span></div><div id="admin-content" aria-busy="true"><p class="loading" role="status">Loading ${escape(current.view)}…</p></div></main></div>`;

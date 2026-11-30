@@ -48,6 +48,7 @@ img { display: block; max-width: 100%; }
 .header-inner { max-width: 1360px; margin: auto; min-height: 80px; padding: 16px 40px; display: flex; justify-content: space-between; align-items: center; gap: 24px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.5rem; font-weight: 800; color: var(--blue); letter-spacing: -.045em; flex-shrink: 0; }
 .brand:hover { text-decoration: none; }
+.brand img { flex-shrink: 0; object-fit: contain; border-radius: 6px; }
 .brand.small { font-size: 1.15rem; }
 #navigation { display: flex; align-items: center; gap: 26px; font-size: .9rem; }
 #navigation a[aria-current="page"]:not(.button) { font-weight: 700; color: var(--blue); text-decoration: underline; text-decoration-color: var(--saffron); text-underline-offset: 8px; text-decoration-thickness: 3px; }
@@ -201,6 +202,7 @@ section[id] { scroll-margin-top: 110px; }
 .auth-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; max-width: 1100px; margin: 10px auto 20px; align-items: start; }
 .auth-intro { position: sticky; top: 120px; padding: 36px 0; }
 .auth-brand-mark { display: block; margin-bottom: 26px; }
+.auth-brand-mark img, .hero-shop-mark img { border-radius: 12px; }
 .auth-intro h2 { font-size: clamp(2.2rem,3vw,3rem); letter-spacing: -.045em; margin-bottom: 24px; }
 .auth-intro > p { color: var(--muted); max-width: 40ch; font-size: 1.02rem; }
 .benefit-list { padding: 20px 0; margin: 0; list-style: none; }
