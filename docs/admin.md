@@ -4,11 +4,9 @@ The admin workspace lives at `/admin` (also linked in the marketplace footer). I
 
 ## Setup
 
-1. Configure `DATABASE_URL` in `.env` and run `npm start`. Startup applies pending migrations and provisions the owner account defined in `db/bootstrap-admin.js`.
-2. Open `/admin` and use `admin@tshongkhang.local` with the password supplied separately to the site owner. The repository stores only a salted scrypt hash. Render's Start Command stays `npm start`; this account does not use `ADMIN_NAME`, `ADMIN_EMAIL`, or `ADMIN_PASSWORD`.
-3. Startup creates this owner if missing or reapplies the configured hash if changed, revoking that owner's sessions only when credentials change. Repeated starts with the same hash preserve sessions. Other admin accounts are preserved. To rotate the fixed owner's credentials permanently, update the email/hash in `db/bootstrap-admin.js`; a CLI password reset for this account is replaced at the next normal startup.
-
-For an additional admin, set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run admin:create`. Passwords must contain 12–128 characters. This command refuses duplicate admin emails and never changes an existing account.
+1. Configure `DATABASE_URL` in `.env` and run `npm run migrate`.
+2. Set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then run `npm run admin:create`. Passwords must contain 12–128 characters. The account command also applies pending migrations. It refuses duplicate admin emails and never changes an existing account.
+3. Unset those environment variables and run `npm start`. Open `http://localhost:3000/admin` and log in.
 
 In zsh, use a hidden prompt to keep the password out of shell history:
 
@@ -23,13 +21,13 @@ unset ADMIN_PASSWORD ADMIN_NAME ADMIN_EMAIL
 
 In bash, the prompt line is `read -rs -p 'Admin password (12+ characters): ' ADMIN_PASSWORD`.
 
-There is no public admin registration. Additional admins are provisioned from the terminal by the database/site owner. A seller cannot register as or promote themselves to an admin. For local development, the optional seller demo remains a separate account.
+There are no built-in admin credentials. Admins are provisioned from the terminal by the database/site owner. A seller cannot register as or promote themselves to an admin. For local development, the optional seller demo remains a separate account.
 
 On Render, the app detects Render's automatic `RENDER=true` environment variable and trusts the nearest reverse proxy. This lets HTTPS logins pass the website-origin check even though Render forwards requests to Node over HTTP. Cross-origin writes remain blocked. Local runs do not trust proxy headers by default; other hosting providers need proxy settings appropriate to their network.
 
 ## Reset an existing admin password
 
-For an additional admin, set `ADMIN_EMAIL` to the existing email and `ADMIN_PASSWORD` to the new password (12–128 characters), then run `npm run admin:reset` against the intended database. The reset hashes the password and revokes that admin's sessions in one transaction. It leaves the admin's name and other accounts unchanged and refuses unknown emails. There is no public reset endpoint. `ADMIN_NAME` is not needed for a reset. The fixed startup owner uses the code-defined hash described above.
+Set `ADMIN_EMAIL` to the existing admin email and `ADMIN_PASSWORD` to the new password (12–128 characters), then run `npm run admin:reset` against the intended database. The reset hashes the password and revokes that admin's sessions in one transaction. It leaves the admin's name and other accounts unchanged and refuses unknown emails. There is no public reset endpoint. `ADMIN_NAME` is not needed for a reset.
 
 On Render, add `ADMIN_EMAIL` and `ADMIN_PASSWORD` to the web service's Environment page. If Shell is unavailable, save the original Start Command and temporarily use `sh -c 'npm run admin:reset; exec npm start'`, then deploy. Look for `Admin password reset for ...` in the logs and verify login at `/admin`. Restore the original Start Command, remove the two credential variables, and redeploy afterward. Setting environment variables alone does not update an existing password; `admin:create` still refuses existing emails.
 
