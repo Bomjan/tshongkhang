@@ -56,7 +56,9 @@ The interface includes a seller workspace, image uploads with previews, search a
 
 Open **http://localhost:3000/admin** for a responsive admin dashboard with shop and product CRUD, search/pagination, saved order details, inventory warnings, and a seven-day order chart. Analytics come from PostgreSQL; order value is not collected revenue. Admin access is separate from seller accounts, with salted password hashes and expiring HttpOnly sessions stored in the database.
 
-Run `npm run migrate`, then create an admin from your terminal (there is no public admin registration or default password):
+`npm start` applies pending migrations and sets up the fixed owner account defined in `db/bootstrap-admin.js`. Only its salted password hash is stored in code; the login password is supplied separately to the site owner. Render needs no `ADMIN_` variables or separate creation command for this account.
+
+To create an additional admin from your terminal (there is no public admin registration):
 
 ```sh
 export ADMIN_NAME='Your name'
