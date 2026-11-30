@@ -23,6 +23,8 @@ In bash, the prompt line is `read -rs -p 'Admin password (12+ characters): ' ADM
 
 There are no built-in admin credentials. Admins are provisioned from the terminal by the database/site owner. A seller cannot register as or promote themselves to an admin. For local development, the optional seller demo remains a separate account.
 
+On Render, the app detects Render's automatic `RENDER=true` environment variable and trusts the nearest reverse proxy. This lets HTTPS logins pass the website-origin check even though Render forwards requests to Node over HTTP. Cross-origin writes remain blocked. Local runs do not trust proxy headers by default; other hosting providers need proxy settings appropriate to their network.
+
 ## Included behavior
 
 - Overview: all-time shop/product/order counts, order value, low-stock product count (stock ≤ 5), latest five orders, and the last seven calendar days of orders in Bhutan time. Empty days show zero. Order value includes placed orders; the app does not collect payments.

@@ -304,9 +304,51 @@ test('auth endpoints limit repeated attempts, reject cross-origin writes and do 
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get('retry-after')) > 0);
   assert.equal((await guest('POST', '/auth/register', registration(), { Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await guest('POST', '/auth/register', registration(), { Origin: 'https://evil.example', 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'evil.example' })).status, 403);
   assert.equal((await guest('POST', '/auth/register', registration(), { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
   assert.equal((await guest('GET', '/users')).status, 404);
   assert.equal((await guest('GET', '/admin')).status, 401);
+});
+
+test('Render HTTPS proxy permits same-origin admin and seller login while rejecting foreign origins', async () => {
+  const account = { name: 'Production admin', email: 'admin@example.com', password: 'production-admin-password' };
+  await createAdmin(pool, account);
+  await register();
+
+  const previousRender = process.env.RENDER;
+  let app;
+  try {
+    process.env.RENDER = 'true';
+    app = createApp(pool, { uploadDirectory });
+  } finally {
+    if (previousRender === undefined) delete process.env.RENDER;
+    else process.env.RENDER = previousRender;
+  }
+  await new Promise(resolve => server.close(resolve));
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = `http://127.0.0.1:${server.address().port}`;
+
+  // Emulate Render terminating TLS before forwarding to the HTTP listener.
+  const headers = { Origin: base.replace('http:', 'https:'), 'X-Forwarded-Proto': 'https', 'Sec-Fetch-Site': 'same-origin' };
+  const request = client();
+  const login = await request('POST', '/admin/auth/login', { email: account.email, password: account.password }, headers);
+  assert.equal(login.status, 200);
+  assert.equal(login.body.email, account.email);
+  assert.equal((await request('GET', '/admin/auth/me', undefined, headers)).body.email, account.email);
+  assert.equal((await client()('POST', '/auth/login', { email: registration().email, password: registration().password }, headers)).status, 200);
+
+  for (const override of [
+    { Origin: 'https://evil.example' },
+    { Origin: 'https://other.onrender.com', 'Sec-Fetch-Site': 'same-site' },
+    { Origin: base },
+    { Origin: 'https://evil.example', 'X-Forwarded-Host': 'evil.example' },
+    { 'Sec-Fetch-Site': 'cross-site' },
+  ]) {
+    const blocked = await request('POST', '/admin/auth/login', { email: account.email, password: account.password }, { ...headers, ...override });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.error, 'Requests must come from this website');
+  }
 });
 
 test('frontend routes and assets are served; JSON errors and response headers are safe', async () => {

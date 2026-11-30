@@ -16,6 +16,9 @@ import { adminRoutes } from './routes/admin.js';
 export function createApp(pool, { uploadDirectory = fileURLToPath(new URL('../uploads/products/', import.meta.url)) } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  // Render terminates HTTPS at its proxy and forwards HTTP to this process.
+  // Trust only the nearest proxy so req.protocol reflects the browser's HTTPS.
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1);
   app.use((req, res, next) => {
     res.set({
       'X-Content-Type-Options': 'nosniff',
